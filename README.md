@@ -1,10 +1,21 @@
-# ExamGuard
+<p align="center">
+  <img src="docs/brand/logo-512.png" width="220" height="220" alt="ExamGuard logo">
+</p>
 
-[![CI](https://github.com/djhizon/examguard/actions/workflows/ci.yml/badge.svg)](https://github.com/djhizon/examguard/actions/workflows/ci.yml)
+<h1 align="center"><b>ExamGuard</b></h1>
 
-**A Mac exam app and an iPhone companion that keep online exams honest with on-device AI —
-without streaming anyone's webcam to the cloud.** Students see every check before they start
-and everything recorded after they finish. Every signal is a lead for a teacher, never a verdict.
+<p align="center">
+  <a href="https://github.com/djhizon/examguard/actions/workflows/ci.yml"><img src="https://github.com/djhizon/examguard/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
+<p align="center"><b>A Mac exam app and an iPhone companion that keep online exams honest with on-device AI,
+without streaming anyone's webcam to the cloud.</b> Students see every check before they start
+and everything recorded after they finish. Every signal is a lead for a teacher, never a verdict.</p>
+
+<p align="center">
+  <a href="docs/demo/demo.mp4"><img src="docs/demo/demo.gif" width="800" alt="Feature reel: setup gate, colour-flash liveness, self-calibrating gaze, wearables detection, typing rhythm, live Whisper transcript, iPhone companion, Mac lockdown, teacher triage and the student's transparency report"></a>
+  <br><sub>One-minute feature reel, animated in code (<a href="docs/demo/demo.html">source</a>). Click for the full-resolution MP4.</sub>
+</p>
 
 | App                         | Platform               | Role                                                                                       |
 | --------------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |

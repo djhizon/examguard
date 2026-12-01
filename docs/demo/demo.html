@@ -1,0 +1,811 @@
+<!doctype html>
+<!--
+  ExamGuard feature reel. A deterministic animation: window.render(t) draws the
+  frame at t seconds, so docs/demo/render.mjs can step through it frame by frame.
+  Open this file in a browser to watch it play live.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ExamGuard feature reel</title>
+    <style>
+      :root {
+        --bg: #070b16;
+        --panel: #0f1629;
+        --panel2: #141d36;
+        --line: #22304f;
+        --text: #e8eefc;
+        --dim: #8b99b8;
+        --blue: #3b82f6;
+        --blue2: #1d4ed8;
+        --sky: #7cc4ff;
+        --green: #34d399;
+        --amber: #fbbf24;
+        --red: #f87171;
+        --violet: #a78bfa;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        background: var(--bg);
+        overflow: hidden;
+      }
+      body {
+        font-family:
+          -apple-system, 'SF Pro Display', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        color: var(--text);
+      }
+      #stage {
+        position: relative;
+        width: 960px;
+        height: 540px;
+        overflow: hidden;
+        background:
+          radial-gradient(1200px 600px at 80% -10%, #13224a 0%, transparent 60%),
+          radial-gradient(900px 500px at -10% 110%, #0f2a3d 0%, transparent 55%), var(--bg);
+      }
+      #grid {
+        position: absolute;
+        inset: 0;
+        opacity: 0.35;
+        background-image:
+          linear-gradient(#ffffff08 1px, transparent 1px),
+          linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+        background-size: 32px 32px;
+      }
+      .scene {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+      }
+      .cap {
+        position: absolute;
+        left: 44px;
+        top: 34px;
+      }
+      .cap .n {
+        font:
+          600 12px/1 ui-monospace,
+          'SF Mono',
+          Menlo,
+          monospace;
+        color: var(--sky);
+        letter-spacing: 0.14em;
+      }
+      .cap h2 {
+        font-size: 30px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+        margin-top: 8px;
+      }
+      .cap p {
+        font-size: 15px;
+        color: var(--dim);
+        margin-top: 6px;
+        max-width: 520px;
+        line-height: 1.4;
+      }
+      .card {
+        position: absolute;
+        background: linear-gradient(180deg, var(--panel2), var(--panel));
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        box-shadow:
+          0 20px 50px #0008,
+          inset 0 1px 0 #ffffff0d;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 650;
+        border: 1px solid;
+      }
+      .mono {
+        font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .tick {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 800;
+        flex: none;
+      }
+      .bar {
+        height: 6px;
+        border-radius: 3px;
+        background: #ffffff12;
+        overflow: hidden;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+      }
+      #progress {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 3px;
+        background: linear-gradient(90deg, var(--blue), var(--sky));
+      }
+      #brand {
+        position: absolute;
+        right: 26px;
+        bottom: 16px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--dim);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <div id="grid"></div>
+      <div id="scenes"></div>
+      <div id="brand">
+        <svg width="16" height="16" viewBox="100 100 824 824"><use href="#logo" /></svg>ExamGuard
+      </div>
+      <div id="progress"></div>
+    </div>
+
+    <svg width="0" height="0" style="position: absolute">
+      <defs>
+        <linearGradient id="lg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#3b82f6" />
+          <stop offset="1" stop-color="#1d4ed8" />
+        </linearGradient>
+        <g id="logo">
+          <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#lg)" />
+          <path
+            d="M512 218 L734 300 V500 C734 640 640 742 512 806 C384 742 290 640 290 500 V300 Z"
+            fill="#fff"
+          />
+          <path
+            d="M410 506 L486 582 L622 430"
+            fill="none"
+            stroke="#1d4ed8"
+            stroke-width="58"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </g>
+      </defs>
+    </svg>
+
+    <script>
+      // ---------- helpers ----------
+      const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+      const lerp = (a, b, k) => a + (b - a) * k;
+      const ease = (k) => (
+        (k = clamp(k)),
+        k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2
+      );
+      const out = (k) => 1 - Math.pow(1 - clamp(k), 3);
+      const back = (k) => {
+        k = clamp(k);
+        const c = 1.7;
+        return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2);
+      };
+      const win = (t, a, b) => clamp((t - a) / (b - a)); // 0..1 progress of t through [a, b]
+      const $ = (root, sel) => root.querySelector(sel);
+      const $$ = (root, sel) => [...root.querySelectorAll(sel)];
+      const h = (html) => {
+        const d = document.createElement('div');
+        d.innerHTML = html.trim();
+        return d.firstElementChild;
+      };
+      // Fade + rise for an element appearing at time a.
+      function enter(el, t, a, dy = 14, dur = 0.5) {
+        const k = out(win(t, a, a + dur));
+        el.style.opacity = k;
+        el.style.transform = `translateY(${(1 - k) * dy}px)`;
+      }
+      function caption(n, title, text) {
+        return `<div class="cap"><div class="n">${n}</div><h2>${title}</h2><p>${text}</p></div>`;
+      }
+      // A stylised student: head, shoulders and face-mesh points.
+      function person(id, extra = '') {
+        let dots = '';
+        for (let i = 0; i < 46; i++) {
+          const a = i * 2.39996,
+            r = 8 + 52 * Math.sqrt((i + 0.5) / 46);
+          dots += `<circle class="m" cx="${(Math.cos(a) * r * 0.78).toFixed(1)}" cy="${(Math.sin(a) * r).toFixed(1)}" r="1.6"/>`;
+        }
+        return `<svg id="${id}" viewBox="-150 -150 300 300" width="300" height="300">
+    <path d="M-120 150 C-110 85 -60 70 0 70 C60 70 110 85 120 150 Z" fill="#1c2a4b"/>
+    <ellipse cx="0" cy="-10" rx="62" ry="78" fill="#2a3b63"/>
+    <ellipse class="earL" cx="-63" cy="-5" rx="9" ry="16" fill="#2a3b63"/>
+    <ellipse class="earR" cx="63" cy="-5" rx="9" ry="16" fill="#2a3b63"/>
+    <g class="mesh" fill="#7cc4ff" transform="translate(0 -10)">${dots}</g>
+    <g class="eyes"><ellipse cx="-24" cy="-22" rx="13" ry="7" fill="#0b1224"/><ellipse cx="24" cy="-22" rx="13" ry="7" fill="#0b1224"/>
+      <circle class="irisL" cx="-24" cy="-22" r="4.5" fill="#7cc4ff"/><circle class="irisR" cx="24" cy="-22" r="4.5" fill="#7cc4ff"/></g>
+    ${extra}
+  </svg>`;
+      }
+
+      // ---------- scenes ----------
+      const S = [];
+      function scene(dur, build, update) {
+        S.push({ dur, build, update });
+      }
+
+      // 1. Title
+      scene(
+        4.2,
+        () => `<div>
+  <div class="glow" style="position:absolute;left:330px;top:70px;width:300px;height:300px;border-radius:50%;background:radial-gradient(#3b82f655,transparent 65%)"></div>
+  <svg class="logo" viewBox="100 100 824 824" width="150" height="150" style="position:absolute;left:405px;top:120px"><use href="#logo"/></svg>
+  <div class="t" style="position:absolute;left:0;right:0;top:298px;text-align:center;font-size:52px;font-weight:800;letter-spacing:-.03em">ExamGuard</div>
+  <div class="s" style="position:absolute;left:0;right:0;top:366px;text-align:center;font-size:18px;color:var(--dim)">On-device AI that keeps online exams honest.</div>
+  <div class="tags" style="position:absolute;left:0;right:0;top:418px;display:flex;justify-content:center;gap:10px">
+    <span class="pill" style="color:#7cc4ff;border-color:#7cc4ff55;background:#7cc4ff12">Mac app</span>
+    <span class="pill" style="color:#a78bfa;border-color:#a78bfa55;background:#a78bfa12">iPhone companion</span>
+    <span class="pill" style="color:#34d399;border-color:#34d39955;background:#34d39912">Leads, never verdicts</span>
+  </div></div>`,
+        (r, t) => {
+          const k = back(win(t, 0.1, 0.9));
+          $(r, '.logo').style.transform = `scale(${0.6 + 0.4 * k}) rotate(${(1 - k) * -12}deg)`;
+          $(r, '.logo').style.opacity = clamp(t / 0.4);
+          $(r, '.glow').style.opacity = 0.6 + 0.4 * Math.sin(t * 2);
+          enter($(r, '.t'), t, 0.6);
+          enter($(r, '.s'), t, 0.9);
+          enter($(r, '.tags'), t, 1.2);
+        },
+      );
+
+      // 2. Setup gate
+      const STEPS = [
+        ['Consent', 'Student sees every check first'],
+        ['Camera', 'OBS & virtual cameras refused'],
+        ['Lighting', 'Face bright enough to read'],
+        ['Microphone', 'Voice activity working'],
+        ['Screen recording', 'Required; stays on the Mac by default'],
+        ['iPhone pairing', 'Scan a QR, phone face-down'],
+        ['Presence check', 'Colour reflection on the face'],
+      ];
+      scene(
+        6.4,
+        () => `<div>${caption('01 · BEFORE THE CLOCK STARTS', 'A setup gate, not a Start button', 'Seven checks run in order. The exam only unlocks when every one passes — no clicking through.')}
+  <div class="card" style="left:44px;top:176px;width:520px;height:320px;padding:16px 20px">
+    ${STEPS.map(
+      ([a, b], i) => `<div class="st row" style="height:40px;border-bottom:1px solid #ffffff0a">
+      <span class="tick" style="border:1.5px solid #ffffff30"></span>
+      <div style="flex:1"><b style="font-size:14px">${a}</b> <span style="font-size:13px;color:var(--dim)">— ${b}</span></div>
+      <span class="state mono" style="font-size:11px;color:var(--dim)">waiting</span></div>`,
+    ).join('')}
+  </div>
+  <div class="card vc" style="left:600px;top:200px;width:316px;padding:16px 18px">
+    <div class="row" style="justify-content:space-between"><b style="font-size:13px">Camera source</b><span class="pill" style="color:var(--red);border-color:#f8717155;background:#f8717114">Refused</span></div>
+    <div class="mono" style="font-size:13px;margin-top:10px;color:var(--dim)">OBS Virtual Camera</div>
+    <div style="font-size:12px;color:var(--dim);margin-top:6px;line-height:1.4">Virtual and capture cameras can replay a video. Only real hardware is allowed.</div>
+  </div>
+  <div class="card go" style="left:600px;top:372px;width:316px;height:64px;display:grid;place-items:center;font-weight:800;font-size:18px;background:linear-gradient(180deg,#3b82f6,#1d4ed8);border-color:#60a5fa">Start exam →</div>
+  </div>`,
+        (r, t) => {
+          enter($(r, '.cap'), t, 0);
+          $$(r, '.st').forEach((el, i) => {
+            const a = 0.5 + i * 0.62,
+              k = win(t, a, a + 0.35);
+            const tick = $(el, '.tick'),
+              st = $(el, '.state');
+            enter(el, t, 0.2 + i * 0.06, 8, 0.4);
+            if (t < a) {
+              tick.textContent = '';
+              tick.style.background = 'none';
+              st.textContent = 'waiting';
+              st.style.color = 'var(--dim)';
+            } else if (k < 1) {
+              tick.textContent = '';
+              tick.style.border = '1.5px solid #7cc4ff';
+              tick.style.background = `conic-gradient(#7cc4ff ${k * 360}deg, transparent 0)`;
+              st.textContent = 'checking…';
+              st.style.color = 'var(--sky)';
+            } else {
+              tick.textContent = '✓';
+              tick.style.border = 'none';
+              tick.style.background = 'var(--green)';
+              tick.style.color = '#04210f';
+              st.textContent = 'passed';
+              st.style.color = 'var(--green)';
+            }
+          });
+          enter($(r, '.vc'), t, 1.0);
+          const g = $(r, '.go'),
+            k = out(win(t, 4.95, 5.4));
+          g.style.opacity = 0.25 + 0.75 * k;
+          g.style.transform = `scale(${0.96 + 0.04 * back(win(t, 4.95, 5.5))})`;
+          g.style.boxShadow = k > 0.9 ? `0 0 ${20 + 12 * Math.sin(t * 6)}px #3b82f6aa` : 'none';
+        },
+      );
+
+      // 3. Colour-flash liveness
+      const FL = ['#ff3b6b', '#22d3ee', '#a3e635'];
+      scene(
+        6.4,
+        () => `<div>
+  <div class="flash" style="position:absolute;inset:0"></div>
+  ${caption('02 · LIVENESS', 'The screen flashes. The face must reflect it.', 'Three random colours, picked a moment ago. A photo, a mask or a replayed video can’t glow the right colour on cue.')}
+  <div style="position:absolute;left:96px;top:190px">${person('p3')}</div>
+  <div class="roi" style="position:absolute;left:180px;top:250px;width:132px;height:150px;border:2px dashed #ffffffaa;border-radius:12px"></div>
+  <div class="card" style="left:470px;top:196px;width:446px;padding:18px 20px">
+    <div style="font-size:12px;color:var(--dim);font-weight:650;letter-spacing:.06em">FACE-REGION MEAN RGB</div>
+    ${FL.map(
+      (c, i) => `<div class="fr row" style="margin-top:14px">
+      <span style="width:26px;height:26px;border-radius:7px;background:${c}"></span>
+      <span class="mono" style="font-size:12px;width:74px;color:var(--dim)">shown</span>
+      <div class="bar" style="flex:1;height:10px"><i style="width:0;background:${c}"></i></div>
+      <span class="mono v" style="font-size:12px;width:62px;text-align:right">—</span></div>`,
+    ).join('')}
+    <div class="ok row" style="margin-top:18px;gap:8px"><span class="tick" style="background:var(--green);color:#04210f">✓</span><b style="font-size:14px">Reflection matches the sequence</b></div>
+    <div style="font-size:12px;color:var(--dim);margin-top:8px">Fallbacks: a random head-turn order, or three spoken words (accessibility).</div>
+  </div></div>`,
+        (r, t) => {
+          enter($(r, '.cap'), t, 0);
+          const slot = Math.floor((t - 1) / 1.2),
+            local = ((t - 1) % 1.2) / 1.2;
+          const on = t > 1 && slot < 3 && local < 0.55;
+          $(r, '.flash').style.background = on ? FL[slot] : 'transparent';
+          $(r, '.flash').style.opacity = on ? 0.22 * Math.sin((local / 0.55) * Math.PI) : 0;
+          const face = $(r, '#p3 ellipse');
+          face.style.fill = on ? FL[slot] : '#2a3b63';
+          face.style.fillOpacity = on
+            ? 0.35 + 0.65 * (1 - Math.abs((local / 0.55) * 2 - 1)) * 0.6
+            : 1;
+          $(r, '.roi').style.opacity = t > 0.8 ? 0.4 + 0.4 * Math.sin(t * 5) : 0;
+          $$(r, '.fr').forEach((el, i) => {
+            const k = out(win(t, 1 + i * 1.2 + 0.2, 1 + i * 1.2 + 0.7));
+            enter(el, t, 0.3 + i * 0.1, 8);
+            $(el, 'i').style.width = `${k * [72, 64, 69][i]}%`;
+            $(el, '.v').textContent = k > 0.05 ? `${Math.round(k * [72, 64, 69][i])}%` : '—';
+          });
+          enter($(r, '.ok'), t, 4.7);
+        },
+      );
+
+      // 4. Self-calibrating gaze
+      scene(
+        6.4,
+        () => `<div>${caption('03 · EYE GAZE', 'Calibrates itself while you work', 'No dots to stare at. Every click and answer field becomes a calibration point; a robust fit ignores clicks made while looking away.')}
+  <div class="card" style="left:44px;top:188px;width:500px;height:306px;overflow:hidden">
+    <div style="position:absolute;left:0;right:0;top:0;height:30px;background:#ffffff08;border-bottom:1px solid var(--line)"></div>
+    <div style="position:absolute;left:20px;top:46px;font-size:13px;font-weight:700">Q3. Explain why the sky is blue.</div>
+    <div class="field" style="position:absolute;left:20px;top:72px;width:300px;height:64px;border:1px solid var(--line);border-radius:8px;background:#0a1020"></div>
+    <div class="btn1" style="position:absolute;left:20px;top:250px;width:90px;height:30px;border-radius:8px;background:#ffffff10;font-size:12px;display:grid;place-items:center">Back</div>
+    <div class="btn2" style="position:absolute;left:386px;top:250px;width:94px;height:30px;border-radius:8px;background:var(--blue);font-size:12px;font-weight:700;display:grid;place-items:center">Next</div>
+    <div class="opt" style="position:absolute;left:350px;top:80px;width:130px;height:110px;border-radius:8px;background:#ffffff06;border:1px solid var(--line)"></div>
+    <div class="zone" style="position:absolute;border:2px solid #34d399;border-radius:18px;background:#34d39910"></div>
+    <div class="gz" style="position:absolute;width:16px;height:16px;margin:-8px;border-radius:50%;background:#fbbf24;box-shadow:0 0 18px #fbbf24"></div>
+    <div class="ck" style="position:absolute;width:30px;height:30px;margin:-15px;border-radius:50%;border:2px solid #7cc4ff"></div>
+    <div class="pairs"></div>
+  </div>
+  <div class="card" style="left:572px;top:188px;width:344px;height:306px;padding:18px 20px">
+    <div style="font-size:12px;color:var(--dim);font-weight:650;letter-spacing:.06em">SILENT AUTO-CALIBRATION</div>
+    <div class="row" style="margin-top:16px;justify-content:space-between"><span style="font-size:13px">Calibration pairs</span><b class="np mono">0</b></div>
+    <div class="row" style="margin-top:12px;justify-content:space-between"><span style="font-size:13px">Confidence</span><b class="cf mono">0.00</b></div>
+    <div class="bar" style="margin-top:8px;height:8px"><i class="cfb" style="background:linear-gradient(90deg,#fbbf24,#34d399);width:0"></i></div>
+    <div class="row" style="margin-top:14px;justify-content:space-between"><span style="font-size:13px">On-screen zone</span><b class="zn mono">±42° × ±38°</b></div>
+    <div style="margin-top:16px;font-size:12px;color:var(--dim);line-height:1.5">Iris + eye-corner landmarks and head pose, smoothed with a One-Euro filter. Theil-Sen start, Huber refit, outliers past 3σ dropped.</div>
+    <div class="la pill" style="margin-top:12px;color:var(--amber);border-color:#fbbf2455;background:#fbbf2412">Look-away ≥ 1 s logged</div>
+  </div></div>`,
+        (r, t) => {
+          enter($(r, '.cap'), t, 0);
+          const clicks = [
+            [170, 104, 0.8],
+            [80, 265, 1.5],
+            [433, 265, 2.2],
+            [415, 135, 2.9],
+            [120, 110, 3.6],
+            [433, 265, 4.2],
+          ];
+          let n = 0,
+            cx = 250,
+            cy = 160,
+            ck = null;
+          clicks.forEach(([x, y, a], i) => {
+            if (t > a) {
+              n = i + 1;
+              ck = [x, y, t - a];
+            }
+          });
+          const pairs = $(r, '.pairs');
+          if (pairs.childElementCount !== n)
+            pairs.innerHTML = clicks
+              .slice(0, n)
+              .map(
+                ([x, y]) =>
+                  `<div style="position:absolute;left:${x}px;top:${y}px;width:8px;height:8px;margin:-4px;border-radius:50%;background:#7cc4ff"></div>`,
+              )
+              .join('');
+          // gaze dot drifts toward the latest target, then wanders off-screen at the end
+          const tgt = ck ? [ck[0], ck[1]] : [250, 160];
+          const drift = [Math.sin(t * 2.3) * 14, Math.cos(t * 1.7) * 10];
+          let gx = tgt[0] + drift[0],
+            gy = tgt[1] + drift[1];
+          const away = win(t, 5.0, 5.5);
+          gx = lerp(gx, 560, away);
+          gy = lerp(gy, 300, away);
+          $(r, '.gz').style.left = gx + 'px';
+          $(r, '.gz').style.top = gy + 'px';
+          const c = $(r, '.ck');
+          if (ck && ck[2] < 0.5) {
+            c.style.opacity = 1 - ck[2] / 0.5;
+            c.style.left = ck[0] + 'px';
+            c.style.top = ck[1] + 'px';
+            c.style.transform = `scale(${0.5 + ck[2] * 2})`;
+          } else c.style.opacity = 0;
+          const conf = clamp(n / 6) * 0.92;
+          const zw = lerp(560, 470, conf),
+            zh = lerp(330, 270, conf);
+          const z = $(r, '.zone');
+          z.style.left = 250 - zw / 2 + 'px';
+          z.style.top = 153 - zh / 2 + 'px';
+          z.style.width = zw + 'px';
+          z.style.height = zh + 'px';
+          z.style.borderColor = away > 0.6 ? '#fbbf24' : '#34d399';
+          $(r, '.np').textContent = n;
+          $(r, '.cf').textContent = conf.toFixed(2);
+          $(r, '.cfb').style.width = conf * 100 + '%';
+          $(r, '.zn').textContent =
+            `±${Math.round(lerp(42, 23, conf))}° × ±${Math.round(lerp(38, 15, conf))}°`;
+          const la = $(r, '.la');
+          la.style.opacity = away > 0.7 ? 1 : 0.15;
+        },
+      );
+
+      // 5. Wearables
+      scene(
+        6.4,
+        () => `<div>${caption('04 · WEARABLES', 'Earbuds, headphones, glasses, watch, notes', 'An Objects365 detector runs on the Mac on face-guided crops every ~4 s. Earbuds must touch an ear, and 2 of the last 3 runs must agree.')}
+  <div class="card" style="left:44px;top:190px;width:430px;height:306px;overflow:hidden;background:#0a1020">
+    <div style="position:absolute;left:65px;top:2px">${person(
+      'p5',
+      `<g class="bud"><circle cx="-66" cy="0" r="7" fill="#e5e7eb"/><rect x="-69" y="5" width="6" height="18" rx="3" fill="#e5e7eb"/></g>
+      <g class="desk"><circle cx="108" cy="52" r="7" fill="#e5e7eb"/><rect x="105" y="57" width="6" height="18" rx="3" fill="#e5e7eb" transform="rotate(-35 108 57)"/></g>`,
+    )}</div>
+    <div class="crop" style="position:absolute;left:105px;top:20px;width:220px;height:220px;border:1.5px dashed #7cc4ff;border-radius:6px"></div>
+    <div class="earz" style="position:absolute;left:115px;top:118px;width:46px;height:56px;border-radius:50%;background:#34d39922;border:1px solid #34d39988"></div>
+    <div class="box" style="position:absolute;left:124px;top:132px;width:34px;height:44px;border:2px solid #fbbf24;border-radius:4px">
+      <span class="mono" style="position:absolute;left:-2px;top:-20px;background:#fbbf24;color:#1a1300;font-size:10px;font-weight:800;padding:2px 5px;border-radius:3px;white-space:nowrap">earphone 0.71</span></div>
+    <div class="box2" style="position:absolute;left:309px;top:179px;width:40px;height:44px;border:2px dashed #9ca3af;border-radius:4px">
+      <span class="mono" style="position:absolute;right:-2px;top:48px;background:#374151;font-size:10px;padding:2px 5px;border-radius:3px;white-space:nowrap">on the desk · not worn</span></div>
+    <div class="mono" style="position:absolute;left:12px;bottom:10px;font-size:11px;color:var(--dim)">head crop ≈ 2 face-widths · 640×640</div>
+  </div>
+  <div class="card" style="left:500px;top:190px;width:416px;height:306px;padding:16px 20px">
+    <div style="font-size:12px;color:var(--dim);font-weight:650;letter-spacing:.06em">CONFIRMATION WINDOW · LAST 3 RUNS</div>
+    <div class="runs row" style="margin-top:12px;gap:8px">${[0, 1, 2].map(() => `<span class="run mono" style="flex:1;text-align:center;padding:8px 0;border-radius:8px;font-size:12px;background:#ffffff08;border:1px solid var(--line)">·</span>`).join('')}</div>
+    ${['Earbuds', 'Headphones', 'Glasses', 'Watch', 'Paper notes', 'Another person']
+      .map(
+        (
+          x,
+          i,
+        ) => `<div class="wr row" style="margin-top:${i ? 8 : 16}px;justify-content:space-between;font-size:13px">
+      <span>${x}</span><span class="pill" style="color:var(--dim);border-color:#ffffff22;padding:3px 9px">not seen</span></div>`,
+      )
+      .join('')}
+  </div></div>`,
+        (r, t) => {
+          enter($(r, '.cap'), t, 0);
+          $(r, '.crop').style.opacity = t > 1 ? 0.5 + 0.5 * Math.sin(t * 4) : 0;
+          $(r, '.earz').style.opacity = out(win(t, 1.4, 1.8));
+          $(r, '.box').style.opacity = t > 2 ? 1 : 0;
+          $(r, '.box2').style.opacity = t > 2.4 ? 1 : 0;
+          const res = ['✓ earbud', '✓ earbud', '– miss'],
+            at = [2.1, 3.0, 3.9];
+          $$(r, '.run').forEach((el, i) => {
+            const on = t > at[i];
+            el.textContent = on ? res[i] : '·';
+            el.style.color = on ? (i < 2 ? 'var(--amber)' : 'var(--dim)') : 'var(--dim)';
+            el.style.borderColor = on && i < 2 ? '#fbbf2477' : 'var(--line)';
+          });
+          const p = $(r, '.wr .pill');
+          if (t > 3.05) {
+            p.textContent = 'seen · lead';
+            p.style.color = 'var(--amber)';
+            p.style.borderColor = '#fbbf2477';
+            p.style.background = '#fbbf2414';
+          } else {
+            p.textContent = 'not seen';
+            p.style.color = 'var(--dim)';
+            p.style.borderColor = '#ffffff22';
+            p.style.background = 'none';
+          }
+          $(r, '.wr').style.transform =
+            `scale(${1 + 0.04 * Math.max(0, Math.sin((t - 3.05) * 8)) * (t > 3.05 && t < 3.5)})`;
+        },
+      );
+
+      // 6. Typing rhythm
+      const KEYS = 'the light scatters off'.split('');
+      scene(
+        5.6,
+        () => `<div>${caption('05 · TYPING & MOUSE', 'How you type, never what you type', 'Key timing only: dwell and flight times, bursts after idle, and text that appears without keystrokes.')}
+  <div class="card" style="left:44px;top:186px;width:872px;height:150px;padding:18px 22px">
+    <div class="row" style="justify-content:space-between"><span style="font-size:12px;color:var(--dim);font-weight:650;letter-spacing:.06em">KEYSTROKE RHYTHM</span>
+      <span class="mono" style="font-size:11px;color:var(--dim)"><span style="color:#7cc4ff">■</span> dwell  <span style="color:#a78bfa">■</span> flight</span></div>
+    <div class="ks" style="position:relative;height:84px;margin-top:12px"></div>
+  </div>
+  <div class="card ev1" style="left:44px;top:356px;width:426px;padding:16px 18px">
+    <div class="row" style="justify-content:space-between"><b style="font-size:14px">Pasted text</b><span class="pill" style="color:var(--amber);border-color:#fbbf2466;background:#fbbf2414">lead</span></div>
+    <div class="mono" style="font-size:12px;color:var(--dim);margin-top:8px">+412 characters, 0 keystrokes, 09:42:17</div>
+  </div>
+  <div class="card ev2" style="left:490px;top:356px;width:426px;padding:16px 18px">
+    <div class="row" style="justify-content:space-between"><b style="font-size:14px">Pointer left the window</b><span class="pill" style="color:var(--sky);border-color:#7cc4ff66;background:#7cc4ff14">logged</span></div>
+    <div class="mono" style="font-size:12px;color:var(--dim);margin-top:8px">4.2 s outside · returned to Q3</div>
+  </div></div>`,
+        (r, t) => {
+          enter($(r, '.cap'), t, 0);
+          const ks = $(r, '.ks'),
+            n = Math.min(KEYS.length, Math.floor(clamp((t - 0.5) / 2.6) * KEYS.length));
+          if (ks.childElementCount !== n * 2) {
+            let html = '';
+            for (let i = 0; i < n; i++) {
+              const d = 22 + 30 * Math.abs(Math.sin(i * 1.7)),
+                f = 14 + 40 * Math.abs(Math.cos(i * 2.3));
+              html += `<div style="position:absolute;left:${i * 38}px;bottom:0;width:14px;height:${d}px;border-radius:4px 4px 0 0;background:#7cc4ff"></div>
+               <div style="position:absolute;left:${i * 38 + 16}px;bottom:0;width:14px;height:${f}px;border-radius:4px 4px 0 0;background:#a78bfa99"></div>`;
+            }
+            ks.innerHTML = html;
+          }
+          enter($(r, '.ev1'), t, 3.2);
+          enter($(r, '.ev2'), t, 3.7);
+        },
+      );
+
+      // 7. Whisper live transcript
+      const WORDS = 'okay so for number three the answer is rayleigh scattering'.split(' ');
+      scene(
+        5.6,
+        () => `<div>${caption('06 · AUDIO', 'Live transcript, fully offline', 'whisper.cpp runs on the Mac. The student sees the red REC dot and the level meter the whole time.')}
+  <div class="card" style="left:44px;top:190px;width:872px;height:300px;padding:20px 24px">
+    <div class="row" style="justify-content:space-between">
+      <div class="row" style="gap:8px"><span class="dot" style="width:12px;height:12px;border-radius:50%;background:#ef4444;box-shadow:0 0 12px #ef4444"></span><b class="mono" style="font-size:13px;color:#fca5a5">REC</b>
+        <span class="mono" style="font-size:12px;color:var(--dim);margin-left:8px">whisper.cpp · English · on-device</span></div>
+      <div class="meter row" style="gap:3px;height:28px;align-items:flex-end">${Array.from({ length: 28 }, () => '<i style="width:5px;border-radius:2px;background:#34d399"></i>').join('')}</div>
+    </div>
+    <div style="margin-top:22px;font-size:12px;color:var(--dim);font-weight:650;letter-spacing:.06em">TRANSCRIPT</div>
+    <div class="tr" style="margin-top:10px;font-size:22px;line-height:1.5;font-weight:600;min-height:70px"></div>
+    <div class="vt row" style="margin-top:18px;gap:10px;font-size:13px">
+      <span class="pill" style="color:var(--amber);border-color:#fbbf2466;background:#fbbf2414">Speech during exam</span>
+      <span style="color:var(--dim)">09:44:02 · saved to the log with the transcript line</span></div>
+  </div></div>`,
+        (r, t) => {
+          enter($(r, '.cap'), t, 0);
+          $(r, '.dot').style.opacity = Math.sin(t * 6) > -0.2 ? 1 : 0.2;
+          const talking = t > 0.8 && t < 4.2;
+          $$(r, '.meter i').forEach((el, i) => {
+            const v = talking
+              ? 0.25 + 0.75 * Math.abs(Math.sin(t * 9 + i * 0.7) * Math.cos(t * 3.1 + i * 0.3))
+              : 0.1;
+            el.style.height = 4 + v * 24 + 'px';
+            el.style.opacity = 0.4 + 0.6 * v;
+          });
+          const n = Math.floor(clamp((t - 1) / 3) * WORDS.length);
+          $(r, '.tr').innerHTML =
+            WORDS.slice(0, n)
+              .map((w, i) => `<span style="opacity:${i === n - 1 ? 0.55 : 1}">${w}</span>`)
+              .join(' ') +
+            (n < WORDS.length && t > 1 ? '<span style="color:var(--sky)">▍</span>' : '');
+          enter($(r, '.vt'), t, 4.3);
+        },
+      );
+
+      // 8. iPhone companion
+      scene(
+        6.0,
+        () => `<div>${caption('07 · IPHONE COMPANION', 'The phone becomes a witness', 'Scan a QR, put the phone face-down. It pings the Mac; picking it up or leaving the app is logged.')}
+  <div class="qr card" style="left:70px;top:200px;width:200px;height:200px;padding:16px;display:grid;grid-template-columns:repeat(9,1fr);gap:3px;background:#fff">
+    ${Array.from({ length: 81 }, (_, i) => {
+      const x = i % 9,
+        y = (i / 9) | 0,
+        f = (x < 3 && y < 3) || (x > 5 && y < 3) || (x < 3 && y > 5);
+      return `<i style="background:${f || (x * 7 + y * 13) % 5 < 2 ? '#0b1224' : 'transparent'};border-radius:1px"></i>`;
+    }).join('')}
+  </div>
+  <div class="ph" style="position:absolute;left:360px;top:190px;width:120px;height:236px;border-radius:24px;background:#0b1224;border:3px solid #334155;box-shadow:0 20px 40px #0009">
+    <div style="position:absolute;left:40px;top:8px;width:40px;height:8px;border-radius:4px;background:#1e293b"></div>
+    <div class="scr" style="position:absolute;inset:22px 8px 14px;border-radius:12px;background:linear-gradient(180deg,#1d4ed8,#0b1224);display:grid;place-items:center;font-size:11px;font-weight:700;text-align:center;padding:6px"></div>
+  </div>
+  <svg class="waves" style="position:absolute;left:480px;top:250px" width="120" height="120" viewBox="0 0 120 120"></svg>
+  <div class="card" style="left:600px;top:196px;width:316px;height:296px;padding:16px 18px">
+    <div style="font-size:12px;color:var(--dim);font-weight:650;letter-spacing:.06em">PHONE PINGS</div>
+    <div class="log mono" style="margin-top:10px;font-size:12px;line-height:1.9"></div>
+  </div></div>`,
+        (r, t) => {
+          enter($(r, '.cap'), t, 0);
+          enter($(r, '.qr'), t, 0.2);
+          const ph = $(r, '.ph'),
+            flip = ease(win(t, 1.4, 2.0)),
+            lift = ease(win(t, 4.0, 4.4));
+          ph.style.transform = `perspective(600px) rotateX(${flip * 70 - lift * 70}deg) translateY(${lift * -20}px)`;
+          const scr = $(r, '.scr');
+          scr.textContent = t < 1.2 ? 'Scanning…' : t < 4.0 ? 'Paired ✓  Face-down' : 'Picked up';
+          scr.style.background =
+            t < 4.0
+              ? 'linear-gradient(180deg,#1d4ed8,#0b1224)'
+              : 'linear-gradient(180deg,#b45309,#0b1224)';
+          const w = $(r, '.waves');
+          let s = '';
+          if (t > 2 && t < 4)
+            for (let i = 0; i < 3; i++) {
+              const k = (t * 1.2 + i / 3) % 1;
+              s += `<circle cx="10" cy="60" r="${10 + k * 90}" fill="none" stroke="#7cc4ff" stroke-opacity="${1 - k}" stroke-width="2"/>`;
+            }
+          w.innerHTML = s;
+          const lines = [
+            [1.2, '#34d399', '09:30:00  paired over LAN'],
+            [2.2, '#8b99b8', '09:30:05  ping · face-down'],
+            [2.8, '#8b99b8', '09:30:10  ping · face-down'],
+            [3.4, '#8b99b8', '09:30:15  ping · face-down'],
+            [4.2, '#fbbf24', '09:30:19  phone picked up'],
+            [4.8, '#f87171', '09:30:24  app left · lead'],
+          ];
+          $(r, '.log').innerHTML = lines
+            .filter((l) => t > l[0])
+            .map(([, c, x]) => `<div style="color:${c}">${x}</div>`)
+            .join('');
+        },
+      );
+
+      // 9. Desktop lockdown
+      const LOCK = [
+        ['Kiosk full screen', 'Minimize and full-screen exits logged'],
+        ['Other apps in front', 'Native Swift helper watches the front app'],
+        ['Capture displays', 'Extra or mirrored screens detected'],
+        ['Virtual machine', 'VM hardware check'],
+        ['Brightness', 'Kept high so the face stays readable'],
+        ['Screen recording', 'Mandatory; adapts to the connection when uploading'],
+      ];
+      scene(
+        5.8,
+        () => `<div>${caption('08 · THE MAC ITSELF', 'A locked-down exam window', 'A native helper checks the parts a web page can’t see.')}
+  <div class="grid6" style="position:absolute;left:44px;top:178px;width:872px;display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+    ${LOCK.map(
+      ([a, b], i) => `<div class="card lk" style="position:relative;padding:16px 16px;height:132px">
+      <div class="ic" style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:${['#3b82f6', '#a78bfa', '#22d3ee', '#f472b6', '#fbbf24', '#34d399'][i]}22;color:${['#7cc4ff', '#a78bfa', '#22d3ee', '#f472b6', '#fbbf24', '#34d399'][i]};font-weight:800">${['⛶', '◫', '⧉', '▣', '☀', '●'][i]}</div>
+      <b style="display:block;margin-top:12px;font-size:15px">${a}</b>
+      <div style="font-size:12px;color:var(--dim);margin-top:5px;line-height:1.4">${b}</div></div>`,
+    ).join('')}
+  </div></div>`,
+        (r, t) => {
+          enter($(r, '.cap'), t, 0);
+          $$(r, '.lk').forEach((el, i) => {
+            const k = back(win(t, 0.4 + i * 0.18, 0.9 + i * 0.18));
+            el.style.opacity = clamp(k);
+            el.style.transform = `scale(${0.9 + 0.1 * k})`;
+            const pulse = Math.max(0, Math.sin((t - 2.6 - i * 0.35) * 3));
+            el.style.borderColor =
+              t > 2.6 + i * 0.35 && t < 3.7 + i * 0.35
+                ? `rgba(124,196,255,${0.25 + 0.6 * pulse})`
+                : 'var(--line)';
+          });
+        },
+      );
+
+      // 10. Teacher triage + transparency
+      scene(
+        6.6,
+        () => `<div>${caption('09 · AFTER THE EXAM', 'Teachers see leads. Students see everything.', 'Only attempts that need a look surface, each with one evidence card. The student gets the same record.')}
+  <div class="card" style="left:44px;top:186px;width:540px;height:312px;padding:16px 18px">
+    <div class="row" style="justify-content:space-between"><b style="font-size:15px">Who needs a look</b><span class="mono" style="font-size:11px;color:var(--dim)">3 of 28 attempts</span></div>
+    ${[
+      ['Student A', 'review', '#f87171', 'Earbuds seen · 2 photos'],
+      ['Student B', 'glance', '#fbbf24', 'Pasted 412 chars on Q3'],
+      ['Student C', 'glance', '#fbbf24', 'Phone picked up 09:30'],
+    ]
+      .map(
+        ([n, l, c, d], i) => `
+    <div class="tri" style="margin-top:12px;padding:12px 14px;border-radius:12px;background:#ffffff06;border:1px solid var(--line)">
+      <div class="row" style="justify-content:space-between">
+        <div class="row"><span style="width:30px;height:30px;border-radius:50%;background:#1e2b4d;display:grid;place-items:center;font-size:12px;font-weight:700">${n.slice(-1)}</span>
+          <div><b style="font-size:13px">${n}</b><div style="font-size:12px;color:var(--dim)">${d}</div></div></div>
+        <div class="row" style="gap:6px"><span class="pill" style="color:${c};border-color:${c}66;background:${c}14">${l}</span>
+          <span class="dec pill" style="color:var(--dim);border-color:#ffffff22">Fine</span><span class="dec2 pill" style="color:var(--dim);border-color:#ffffff22">Follow up</span></div>
+      </div></div>`,
+      )
+      .join('')}
+  </div>
+  <div class="card tp" style="left:608px;top:186px;width:308px;height:312px;padding:16px 18px">
+    <b style="font-size:15px">Your transparency report</b>
+    <div style="font-size:12px;color:var(--dim);margin-top:4px">Everything that was recorded about you</div>
+    ${['Camera: 1 photo (earbuds)', 'Audio: 1 transcript line', 'Typing: 1 paste event', 'Phone: 2 notices', 'Screen recording: on this Mac'].map((x) => `<div class="tpi row" style="margin-top:12px;font-size:13px"><span class="tick" style="width:16px;height:16px;font-size:10px;background:#7cc4ff22;color:#7cc4ff">i</span>${x}</div>`).join('')}
+  </div></div>`,
+        (r, t) => {
+          enter($(r, '.cap'), t, 0);
+          $$(r, '.tri').forEach((el, i) => enter(el, t, 0.5 + i * 0.25));
+          enter($(r, '.tp'), t, 1.2);
+          $$(r, '.tpi').forEach((el, i) => enter(el, t, 1.5 + i * 0.2, 6));
+          const pick = [
+            [3.4, 'dec2'],
+            [4.2, 'dec'],
+            [4.9, 'dec'],
+          ];
+          $$(r, '.tri').forEach((el, i) => {
+            const [a, cls] = pick[i],
+              on = t > a,
+              p = $(el, '.' + cls);
+            p.textContent = (on ? '✓ ' : '') + (cls === 'dec' ? 'Fine' : 'Follow up');
+            p.style.color = on ? (cls === 'dec' ? 'var(--green)' : 'var(--amber)') : 'var(--dim)';
+            p.style.borderColor = on ? (cls === 'dec' ? '#34d39977' : '#fbbf2477') : '#ffffff22';
+            p.style.background = on ? (cls === 'dec' ? '#34d39914' : '#fbbf2414') : 'none';
+          });
+        },
+      );
+
+      // 11. Privacy + outro
+      scene(
+        5.2,
+        () => `<div>
+  <div class="big" style="position:absolute;left:0;right:0;top:120px;text-align:center">
+    <div style="font-size:40px;font-weight:800;letter-spacing:-.02em">Nothing from the camera or mic<br>leaves the student’s Mac.</div>
+    <div style="font-size:16px;color:var(--dim);margin-top:14px">MediaPipe · D-FINE · whisper.cpp — all on-device. Every signal is a lead for a teacher, never a verdict.</div>
+  </div>
+  <div class="end" style="position:absolute;left:0;right:0;top:316px;display:flex;flex-direction:column;align-items:center">
+    <svg viewBox="100 100 824 824" width="76" height="76"><use href="#logo"/></svg>
+    <div style="font-size:28px;font-weight:800;margin-top:10px;letter-spacing:-.02em">ExamGuard</div>
+    <div class="mono" style="font-size:12px;color:var(--dim);margin-top:6px">github.com/djhizon/examguard</div>
+  </div></div>`,
+        (r, t) => {
+          enter($(r, '.big'), t, 0.1, 20, 0.7);
+          enter($(r, '.end'), t, 1.2, 20, 0.7);
+        },
+      );
+
+      // ---------- timeline ----------
+      const root = document.getElementById('scenes');
+      let acc = 0;
+      S.forEach((s) => {
+        s.start = acc;
+        acc += s.dur;
+        s.el = h(`<div class="scene">${s.build()}</div>`);
+        root.appendChild(s.el);
+      });
+      const TOTAL = acc,
+        XF = 0.45;
+      window.DURATION = TOTAL;
+      window.render = (t) => {
+        S.forEach((s, i) => {
+          const lt = t - s.start;
+          const vis = lt > -XF && lt < s.dur + (i === S.length - 1 ? 99 : 0);
+          if (!vis) {
+            s.el.style.opacity = 0;
+            return;
+          }
+          const fin = i === 0 ? 1 : out(clamp((lt + XF) / XF)),
+            fout = i === S.length - 1 ? 1 : 1 - clamp((lt - s.dur + XF) / XF);
+          s.el.style.opacity = Math.min(fin, fout);
+          s.el.style.transform = `translateX(${(1 - fin) * 30 - (1 - fout) * 30}px)`;
+          s.update(s.el, Math.max(0, lt));
+        });
+        document.getElementById('progress').style.width = (t / TOTAL) * 100 + '%';
+      };
+      window.render(0);
+      if (!navigator.webdriver) {
+        const t0 = performance.now();
+        (function loop() {
+          window.render(((performance.now() - t0) / 1000) % TOTAL);
+          requestAnimationFrame(loop);
+        })();
+      }
+    </script>
+  </body>
+</html>
